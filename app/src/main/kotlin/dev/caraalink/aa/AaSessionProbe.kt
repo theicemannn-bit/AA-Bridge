@@ -205,6 +205,8 @@ class AaSessionProbe(
     // throw NetworkOnMainThreadException on the UI thread. One background
     // thread serializes all touch sends; AaTlsChannel's send/wrap/unwrap are
     // themselves @Synchronized so this doesn't race the worker thread's reads.
+    private var mediaButtons: AaMediaButtons? = null
+
     private val touchExecutor = Executors.newSingleThreadExecutor { r -> urgentThread(r, "AaSessionProbe-touch") }
 
     // Video/audio decode used to run inline on this probe's single message-
@@ -265,6 +267,31 @@ class AaSessionProbe(
         }
     }
 
+    /**
+     * Sends one Android keycode (e.g. KEYCODE_MEDIA_NEXT) to the phone as a key press:
+     * InputReport{timestamp=1, key_event=4{keys=1{keycode=1, down=2, metastate=3, longpress=4}}},
+     * DOWN then UP. The keycode must be listed in InputSourceService.keycodes_supported.
+     */
+    fun sendKey(keycode: Int) {
+        val channel = activeChannel ?: return
+        runCatching {
+            touchExecutor.execute {
+                for (down in booleanArrayOf(true, false)) {
+                    val key = AaProtobuf.Writer().int(1, keycode).bool(2, down).int(3, 0).bool(4, false).build()
+                    val keyEvent = AaProtobuf.Writer().message(1, key).build()
+                    val report = AaProtobuf.Writer()
+                        .varint(1, System.nanoTime() / 1000) // timestamp (us)
+                        .message(4, keyEvent)
+                        .build()
+                    runCatching {
+                        channel.sendChannelSpecific(AaServiceDiscovery.CHANNEL_INPUT_SOURCE, AaFraming.MSG_INPUT_REPORT, report)
+                    }.onFailure { logger.log("sendKey $keycode failed: $it") }
+                }
+                logger.log("TX INPUT key $keycode")
+            }
+        } // Rejected once stop() ran.
+    }
+
     /** Single-finger convenience overload -- same as `sendTouch(listOf(Triple(x,y,pointerId)), 0, action)`. */
     fun sendTouch(x: Int, y: Int, action: Int, pointerId: Int = 0) {
         sendTouch(listOf(Triple(x, y, pointerId)), 0, action)
@@ -299,6 +326,8 @@ class AaSessionProbe(
         // in the trillions of ms. Seeding this at start() closes that gap;
         // the later resets (post-handshake, per real frame) still apply.
         lastVideoFrameAt = System.currentTimeMillis()
+        // Steering-wheel / Bluetooth media buttons -> AA key events (Next/Previous/Play/Pause).
+        mediaButtons = AaMediaButtons(context, logger) { sendKey(it) }.also { it.start() }
         worker = urgentThread({ run() }, "AaSessionProbe")
         active = this
         worker!!.start()
@@ -313,6 +342,8 @@ class AaSessionProbe(
         }
         logger.log("=== session probe stopped")
         if (active === this) active = null
+        mediaButtons?.release()
+        mediaButtons = null
         // Confirmed from mrmees/open-android-auto's own protocol docs
         // (docs/interactions/05-session-maintenance-teardown.md, GPL-3.0,
         // facts only): a session end is supposed to be announced with
