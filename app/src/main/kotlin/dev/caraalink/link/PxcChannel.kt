@@ -23,6 +23,7 @@ class PxcChannel(
 
     private val buffers = HashMap<Int, ByteArray>()
     private val channelOf = HashMap<Int, Int>()
+    private val quietLast = HashMap<Int, String>()
 
     override fun onOpen(stream: MirrorStream) {
         buffers[stream.localId] = ByteArray(0)
@@ -104,6 +105,11 @@ class PxcChannel(
         }
         if (cmd != HEARTBEAT && cmd != 0x10750 && cmd != 0x10430) {
             logger.log("PXC C2P 0x${hex(cmd)} len=${body.size}" + preview(body))
+        } else if (cmd != HEARTBEAT) {
+            // These two repeat constantly, so only log when the content changes --
+            // enough to spot a steering-wheel button or state change hiding in them.
+            val p = preview(body)
+            if (quietLast.put(cmd, p) != p) logger.log("PXC C2P 0x${hex(cmd)} len=${body.size} (changed)" + p)
         }
         when {
             cmd == CLIENT_INFO -> {
