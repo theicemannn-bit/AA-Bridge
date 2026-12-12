@@ -54,7 +54,7 @@ val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "
  * APK: CI passes `-PupdateOwner=… -PupdateRepo=…`, or a fork's own workflow does. The default is
  * this repository, because that is where the APKs are published from.
  */
-val updateOwner: String = providers.gradleProperty("updateOwner").orNull?.takeIf { it.isNotBlank() } ?: "harimayco"
+val updateOwner: String = providers.gradleProperty("updateOwner").orNull?.takeIf { it.isNotBlank() } ?: "theicemannn-bit"
 val updateRepo: String = providers.gradleProperty("updateRepo").orNull?.takeIf { it.isNotBlank() } ?: "AA-Bridge"
 
 android {
