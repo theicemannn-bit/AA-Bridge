@@ -1,4 +1,4 @@
-﻿name: Debug build
+name: Debug build
 # Development CI: every push to develop (and every PR) builds both variants and runs the unit
 # tests, so a broken change is caught before it ever reaches main. Releases come from release.yml,
 # which only listens on main.
@@ -13,7 +13,8 @@ run-name: >-
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, main]
+  workflow_dispatch:
   pull_request:
 
 permissions:
