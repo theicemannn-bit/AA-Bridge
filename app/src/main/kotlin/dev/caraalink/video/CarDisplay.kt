@@ -84,6 +84,34 @@ class CarDisplay(
     private var aaOnSurface: ((Surface?) -> Unit)? = null
     private var aaOnTouch: ((pointers: List<Triple<Int, Int, Int>>, actionIndex: Int, action: Int) -> Unit)? = null
 
+    /** Kept here, not in the presentation, so a rebuilt presentation reopens the same page. */
+    private var webTarget: dev.caraalink.web.WebTarget? = null
+
+    /** Opens the web pane beside AA. Does not rebuild the presentation, so AA keeps its surface. */
+    fun openWeb(target: dev.caraalink.web.WebTarget) = main.post {
+        webTarget = target
+        val aa = presentation as? AaCarPresentation
+        if (aa != null) aa.showWeb(target) else showCurrent()
+        logger.log("web split: ${target.title}")
+    }
+
+    fun closeWeb() = main.post {
+        webTarget = null
+        dev.caraalink.web.WebLauncherBus.noteClosed()
+        (presentation as? AaCarPresentation)?.showWeb(null)
+    }
+
+    /** What is on screen now, for the launcher to tell a redundant request from a real one. */
+    fun currentWebTarget(): dev.caraalink.web.WebTarget? = webTarget
+
+    /** The AA surface already on screen, for a reconnect that must not rebuild the presentation. */
+    fun currentAaSurface(): android.view.Surface? =
+        (presentation as? AaCarPresentation)?.aaSurface()
+
+    fun updateAaVideo(width: Int, height: Int, widthMargin: Int, heightMargin: Int) {
+        (presentation as? AaCarPresentation)?.updateAaVideo(width, height, widthMargin, heightMargin)
+    }
+
     private fun showCurrent() {
         val display = carDisplay?.display ?: return
         presentation?.dismiss()
@@ -108,6 +136,12 @@ class CarDisplay(
             context, display, w, h, wm, hm,
             onSurface = { s -> aaOnSurface?.invoke(s) },
             onTouch = { pointers, actionIndex, action -> aaOnTouch?.invoke(pointers, actionIndex, action) },
+            initialWeb = webTarget,
+            onWebClosed = {
+                webTarget = null
+                dev.caraalink.web.WebLauncherBus.noteClosed()
+            },
+            onRequestWeb = { target -> openWeb(target) },
         )
     }
 
@@ -116,15 +150,37 @@ class CarDisplay(
         val view = presentation?.window?.decorView ?: return@post
         val now = SystemClock.uptimeMillis()
         if (action == MotionEvent.ACTION_DOWN) touchDownAt = now
-        val ev = MotionEvent.obtain(touchDownAt, now, action, x, y, 0)
+        // dispatchTouchEvent wants coordinates in this view's own space. The decor view is not
+        // always at (0,0) on the display -- a window inset shifts it -- and an offset that is
+        // invisible on a 64dp button lands on the wrong row of a keyboard.
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        if (!loggedTouchGeometry) {
+            loggedTouchGeometry = true
+            logger.log(
+                "touch geometry: decor=${view.width}x${view.height} " +
+                    "at (${location[0]},${location[1]})",
+            )
+        }
+        val ev = MotionEvent.obtain(
+            touchDownAt,
+            now,
+            action,
+            x - location[0],
+            y - location[1],
+            0,
+        )
         view.dispatchTouchEvent(ev)
         ev.recycle()
     }
+
+    private var loggedTouchGeometry = false
 
     /** Draws the current screen again, so a still picture still gives the encoder a fresh frame. */
     fun redraw() = main.post { presentation?.window?.decorView?.invalidate() }
 
     fun release() = main.post {
+        webTarget = null
         presentation?.dismiss()
         presentation = null
         carDisplay?.release()

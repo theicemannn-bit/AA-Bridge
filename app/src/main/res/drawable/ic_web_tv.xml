@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- A television: blue body, white screen, a stand underneath. -->
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M9,10 L39,10 A5,5 0 0 1 44,15 L44,33 A5,5 0 0 1 39,38 L9,38 A5,5 0 0 1 4,33 L4,15 A5,5 0 0 1 9,10 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9,16 L39,16 L39,32 L9,32 Z" />
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M18,40 L30,40 L30,44 L18,44 Z" />
+</vector>

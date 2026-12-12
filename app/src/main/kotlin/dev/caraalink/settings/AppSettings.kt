@@ -187,4 +187,67 @@ object AppSettings {
 
     fun updateAutoCheck(context: Context): Boolean =
         prefs(context).getBoolean("update_auto_check", true)
+
+    /**
+     * Click YouTube's Skip button as soon as it appears, in the car's web pane.
+     *
+     * On by default: this is the panel people actually watch, and an unskipped ad on a head unit
+     * is a hard "nothing is clickable" for as long as it runs. It is not an ad blocker -- the ad
+     * still plays until YouTube offers the button.
+     */
+    fun webSkipAds(context: Context): Boolean =
+        prefs(context).getBoolean("web_skip_ads", true)
+
+    /**
+     * Where the on-screen keyboard sits while typing in the car.
+     *
+     * True (default): full screen width, across both panes -- the widest keys on a screen the
+     * driver is reaching for. False: confined to the web pane, so Android Auto stays fully
+     * visible while typing.
+     */
+    fun webKeyboardFullWidth(context: Context): Boolean =
+        prefs(context).getBoolean("web_keyboard_full", true)
+
+    /** Where the draggable dock was left, as a fraction of the car screen. */
+    fun dockX(context: Context): Float = prefs(context).getFloat("dock_x", 0.94f)
+
+    fun dockY(context: Context): Float = prefs(context).getFloat("dock_y", 0.90f)
+
+    fun setDockPosition(context: Context, x: Float, y: Float) {
+        prefs(context).edit().putFloat("dock_x", x).putFloat("dock_y", y).apply()
+    }
+
+    fun dockMinimized(context: Context): Boolean = prefs(context).getBoolean("dock_minimized", false)
+
+    fun setDockMinimized(context: Context, minimized: Boolean) {
+        prefs(context).edit().putBoolean("dock_minimized", minimized).apply()
+    }
+
+    /**
+     * How Android Auto should lay itself out inside a split pane: "auto" (default) picks the
+     * resolution whose shape matches the pane, "landscape" keeps AA's usual wide layout and accepts
+     * the letterboxing that comes with it.
+     */
+    /** The web pane's bottom bar was folded away by the driver; a small pill brings it back. */
+    fun webBarHidden(context: Context): Boolean = prefs(context).getBoolean("web_bar_hidden", false)
+
+    fun setWebBarHidden(context: Context, hidden: Boolean) {
+        prefs(context).edit().putBoolean("web_bar_hidden", hidden).apply()
+    }
+
+    fun aaSplitLayout(context: Context): String =
+        prefs(context).getString("aa_split_layout", "auto") ?: "auto"
+
+    /** Ratio and side of the split, remembered per phone so it opens the way it was left. */
+    fun splitFraction(context: Context): Float = prefs(context).getFloat("split_fraction", 0.55f)
+
+    fun setSplitFraction(context: Context, value: Float) {
+        prefs(context).edit().putFloat("split_fraction", value).apply()
+    }
+
+    fun splitWebFirst(context: Context): Boolean = prefs(context).getBoolean("split_web_first", false)
+
+    fun setSplitWebFirst(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("split_web_first", value).apply()
+    }
 }

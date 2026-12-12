@@ -56,8 +56,17 @@ class AaVideoDecoder(private val width: Int, private val height: Int) {
 
             override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {}
         }, Handler(t.looper))
-        c.configure(format, surface, null, 0)
-        c.start()
+        // A surface that was released a moment ago can still refuse a new producer; leaking the
+        // codec here used to make the next attempt fail too, and the failure reached the main
+        // thread and killed the app.
+        try {
+            c.configure(format, surface, null, 0)
+            c.start()
+        } catch (e: Exception) {
+            runCatching { c.release() }
+            t.quitSafely()
+            throw e
+        }
         codec = c
         thread = t
         freeInputs = inputs

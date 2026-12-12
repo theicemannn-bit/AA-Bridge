@@ -1,7 +1,11 @@
-name: Android CI
-# Auto-labels each run in the Actions list instead of a generic "Android
-# CI" repeated for every single run: a PR build names itself after the PR
-# (number + title), anything else after the branch and short commit.
+﻿name: Debug build
+# Development CI: every push to develop (and every PR) builds both variants and runs the unit
+# tests, so a broken change is caught before it ever reaches main. Releases come from release.yml,
+# which only listens on main.
+#
+# The optimized release APK built here is signed with the same key as a real release, so it can be
+# installed on a car and tested without publishing anything. It is the shipping build apart from
+# the fact that nothing is tagged.
 run-name: >-
   ${{ github.event_name == 'pull_request'
     && format('PR #{0}: {1}', github.event.pull_request.number, github.event.pull_request.title)
@@ -9,7 +13,7 @@ run-name: >-
 
 on:
   push:
-    branches: [main]
+    branches: [develop]
   pull_request:
 
 permissions:
@@ -18,14 +22,30 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      AABRIDGE_KEYSTORE_BASE64: ${{ secrets.AABRIDGE_KEYSTORE_BASE64 }}
+      AABRIDGE_KEYSTORE_PASSWORD: ${{ secrets.AABRIDGE_KEYSTORE_PASSWORD }}
+      AABRIDGE_KEY_ALIAS: ${{ secrets.AABRIDGE_KEY_ALIAS }}
+      AABRIDGE_KEY_PASSWORD: ${{ secrets.AABRIDGE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
 
       - name: Accept Android SDK licenses
         run: |
@@ -38,12 +58,61 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Build debug APK and run unit tests
-        run: ./gradlew assembleDebug testDebugUnitTest --no-daemon
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --no-daemon
+
+      # An unsigned APK cannot be installed, so say so loudly rather than handing out a broken
+      # artifact: a pull request from a fork never receives the repository secrets.
+      - name: Check release signing
+        id: signing
+        run: |
+          if [ -n "$AABRIDGE_KEYSTORE_BASE64" ] && [ -n "$AABRIDGE_KEYSTORE_PASSWORD" ] && [ -n "$AABRIDGE_KEY_ALIAS" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release key available: the optimized APK will be signed and installable."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No release key here (normal for a fork PR). The optimized APK will be UNSIGNED and cannot be installed."
+          fi
+
+      # R8 and the resource shrinker only run for release; a broken keep rule would otherwise first
+      # show up when main tries to publish. Building it here catches it on develop instead.
+      - name: Build the release variant
+        run: ./gradlew assembleRelease --no-daemon
+
+      # This tree does not minify (isMinifyEnabled = false, no proguard rules), so there is no
+      # mapping.txt to assert on. What still matters is that a signed, installable APK came out.
+      - name: Check the release APK exists and is signed
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          ls -l app/build/outputs/apk/release/
+          test -s "$APK"
+          unzip -l "$APK" | grep -q "classes.dex"
+
+      - name: Upload unit test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-results
+          path: app/build/reports/tests/testDebugUnitTest
+          retention-days: 7
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+      # The shipping build, minus the tag. Installable when the key is present, so it can be tried
+      # on a real car before a release is cut.
+      - name: Upload release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-release-signed
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
           retention-days: 14

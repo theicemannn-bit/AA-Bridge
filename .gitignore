@@ -17,6 +17,8 @@ captures/
 *.keystore
 *.jks
 keystore.properties
+# The release keystore generator and its output: the generated passwords must never be committed.
+tools/release/
 # Exception: a shared, non-secret DEBUG-only key committed on purpose so
 # local builds and CI produce the same signature (see app/build.gradle.kts).
 # Never do this for a release keystore.

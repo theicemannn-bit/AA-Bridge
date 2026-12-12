@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    What tells Android Auto this package has something for it. "media" is the only category a
+    self-hosted app can claim without Play approval; each MediaBrowserService inside then shows
+    up as its own tile, named by that service's android:label.
+-->
+<automotiveApp>
+    <uses name="media" />
+</automotiveApp>

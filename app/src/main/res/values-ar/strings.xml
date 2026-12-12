@@ -30,6 +30,17 @@
     <string name="home_wifi_settings">إعدادات الواي فاي</string>
     <string name="home_disconnect">قطع الاتصال</string>
     <string name="home_send_logs">إرسال السجلات</string>
+    <string name="home_hotspot">استخدم hotspot الموبايل</string>
+    <string name="home_shared_network">الموبايل والعربية على نفس الواي فاي</string>
+    <string name="home_hotspot_waiting_title">مستني العربية</string>
+    <string name="home_hotspot_waiting_body">على شاشة العربية، افتح صفحة ربط الموبايل واتصل بهـ hotspot الموبايل ده. سيبها مفتوحة.</string>
+    <string name="home_shared_waiting_body">سيب صفحة ربط الموبايل مفتوحة على شاشة العربية. العربية على نفس الواي فاي، فمش محتاج تعمل حاجة تانية.</string>
+    <string name="home_hotspot_waiting_hint">Android Auto هيظهر على شاشة العربية لوحده أول ما يتوصل.</string>
+    <string name="home_hotspot_address">عنوان الموبايل على الشبكة دي: %1$s</string>
+    <string name="home_hotspot_searching">بندوّر على العربية على الشبكة دي…</string>
+    <string name="home_hotspot_greeted">لقينا العربية. بنطلب منها تتصل…</string>
+    <string name="home_hotspot_not_found">العربية على الـ hotspot بس مردّتش. اتأكد إن صفحة ربط الموبايل مفتوحة على شاشتها، وجرّب تاني.</string>
+    <string name="fgs_waiting_car">مستني العربية</string>
     <string name="home_needs_tap_title">شغّل Android Auto</string>
     <string name="home_needs_tap_body">خادمه متوقف. ضغطة واحدة تكفي.</string>
     <string name="home_connected_title">متصل</string>

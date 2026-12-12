@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -10,10 +11,51 @@ val releaseKeys = rootProject.file("keystore.properties").takeIf { it.exists() }
     Properties().apply { file.inputStream().use { load(it) } }
 }
 
+/**
+ * CI hands the values over as secrets, and a secret copied with a trailing newline is still a
+ * "valid" string that fails much later with a confusing keytool error. Trim, then treat empty as
+ * absent so a half-configured key falls back to an unsigned build instead of a broken one.
+ */
+fun ciEnv(name: String): String? = System.getenv(name)?.trim()?.takeIf { it.isNotEmpty() }
+
+/**
+ * The same release key, handed to CI base64-encoded.
+ *
+ * It has to be *this* key: Android refuses to install a release APK over an existing one signed by
+ * a different certificate (INSTALL_FAILED_UPDATE_INCOMPATIBLE), so a CI-only key would break every
+ * update for everyone. When the secret isn't configured the release build still runs -- it just
+ * comes out unsigned, which still proves the release variant compiles.
+ */
+val ciKeystore: File? = ciEnv("AABRIDGE_KEYSTORE_BASE64")?.let { encoded ->
+    File(rootProject.layout.buildDirectory.get().asFile, "ci-release.keystore").apply {
+        if (!isFile || length() == 0L) {
+            parentFile?.mkdirs()
+            writeBytes(Base64.getMimeDecoder().decode(encoded))
+        }
+    }
+}
+
 /** Short commit this build was made from, written to the diagnostic log. */
 fun gitSha(): String = runCatching {
     providers.exec { commandLine("git", "rev-parse", "--short=10", "HEAD") }.standardOutput.asText.get().trim()
 }.getOrDefault("unknown")
+
+/**
+ * Version stamped into BuildConfig and into the release tag, so both come from one place.
+ * `-PversionCode=…` / `-PversionName=…` let CI stamp a release without editing this file.
+ */
+val appVersionCode: Int = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 26
+val appVersionName: String = providers.gradleProperty("versionName").orNull ?: "1.5.9"
+
+/**
+ * Where the in-app update check looks for releases.
+ *
+ * Build-time values, not constants, so moving the project to another repository does not need a new
+ * APK: CI passes `-PupdateOwner=… -PupdateRepo=…`, or a fork's own workflow does. The default is
+ * this repository, because that is where the APKs are published from.
+ */
+val updateOwner: String = providers.gradleProperty("updateOwner").orNull?.takeIf { it.isNotBlank() } ?: "harimayco"
+val updateRepo: String = providers.gradleProperty("updateRepo").orNull?.takeIf { it.isNotBlank() } ?: "AA-Bridge"
 
 android {
     namespace = "dev.caraalink"
@@ -23,9 +65,11 @@ android {
         applicationId = "io.github.alimorgaan.aabridge"
         minSdk = 29
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.3.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         buildConfigField("String", "GIT_SHA", "\"${gitSha()}\"")
+        buildConfigField("String", "UPDATE_OWNER", "\"$updateOwner\"")
+        buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
     buildFeatures {
@@ -54,6 +98,12 @@ android {
             storePassword = releaseKeys.getProperty("storePassword")
             keyAlias = releaseKeys.getProperty("keyAlias")
             keyPassword = releaseKeys.getProperty("keyPassword")
+        } else if (ciKeystore != null) create("release") {
+            // Same key, from the CI secrets instead of the local properties file.
+            storeFile = ciKeystore
+            storePassword = ciEnv("AABRIDGE_KEYSTORE_PASSWORD")
+            keyAlias = ciEnv("AABRIDGE_KEY_ALIAS")
+            keyPassword = ciEnv("AABRIDGE_KEY_PASSWORD")
         }
     }
 
@@ -72,6 +122,11 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+/** `./gradlew -q :app:printVersion` -- release.yml reads the version and code from here, one source. */
+tasks.register("printVersion") {
+    doLast { println("$appVersionName $appVersionCode") }
 }
 
 dependencies {

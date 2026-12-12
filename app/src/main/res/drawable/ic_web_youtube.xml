@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- YouTube's own mark: a red rounded screen with a white play triangle. -->
+    <path
+        android:fillColor="#FF0000"
+        android:pathData="M10,8 L38,8 A6,6 0 0 1 44,14 L44,34 A6,6 0 0 1 38,40 L10,40 A6,6 0 0 1 4,34 L4,14 A6,6 0 0 1 10,8 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20,16 L33,24 L20,32 Z" />
+</vector>

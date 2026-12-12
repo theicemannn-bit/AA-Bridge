@@ -40,6 +40,16 @@ class AppStateTest {
     }
 
     @Test
+    fun aHotspotWaitsLikeASearchAndNeverOffersRetry() {
+        assertEquals(HomeState.WAITING_HOTSPOT, homeState(true, false, WirelessPhase.WAITING_HOTSPOT))
+        // The server still comes first: nothing works without Android Auto listening.
+        assertEquals(HomeState.NEEDS_TAP, homeState(false, false, WirelessPhase.WAITING_HOTSPOT))
+        assertEquals(HomeState.CONNECTED, homeState(true, true, WirelessPhase.WAITING_HOTSPOT))
+        // A hotspot is only ever started by hand; opening the app must not reopen it.
+        assertFalse(shouldAutoConnect(ConnectionSnapshot(link = CarLink.HOTSPOT, wireless = WirelessPhase.WAITING_HOTSPOT), true))
+    }
+
+    @Test
     fun autoConnectOnlyWhenIdle() {
         val idle = ConnectionSnapshot()
         assertTrue(shouldAutoConnect(idle, hasRememberedCar = true))

@@ -39,4 +39,20 @@ class CarHelloTest {
         assertTrue("took ${System.currentTimeMillis() - start} ms", System.currentTimeMillis() - start < 8_000)
         server.close()
     }
+
+    @Test
+    fun probeSeparatesWrongPortFromASilentCar() {
+        // Nothing listening: the port is wrong, or the car has no page up yet.
+        val closed = ServerSocket(0).also { it.close() }.localPort
+        assertNull(CarHello.probe("127.0.0.1", null, "io.github.alimorgaan.aabridge", closed))
+
+        // Something listening that accepts and says nothing: the port is right, the car ignored us.
+        val silent = ServerSocket(0)
+        thread(isDaemon = true) { runCatching { silent.accept() } }
+        assertEquals(
+            CarHello.NO_REPLY,
+            CarHello.probe("127.0.0.1", null, "io.github.alimorgaan.aabridge", silent.localPort),
+        )
+        silent.close()
+    }
 }

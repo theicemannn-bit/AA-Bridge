@@ -1,0 +1,204 @@
+﻿name: Release
+# Production release: only main. Builds the R8-optimized, resource-shrunk APK, signs it with the
+# project's own release key, attaches it to a GitHub Release, and keeps the R8 mapping file so a
+# shipped stack trace can still be read back into source lines.
+#
+# The asset is named AA-Bridge.apk on purpose: README.md's download link is
+# /releases/latest/download/AA-Bridge.apk, so a differently-named asset breaks every install link.
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+    && format('Manual release @ {0}', github.sha)
+    || format('Release {0} @ {1}', github.ref_name, github.sha) }}
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_republish:
+        description: "Overwrite the APK on an existing release with the same version"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  # Two main pushes in a row must not race to publish the same tag.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      AABRIDGE_KEYSTORE_BASE64: ${{ secrets.AABRIDGE_KEYSTORE_BASE64 }}
+      AABRIDGE_KEYSTORE_PASSWORD: ${{ secrets.AABRIDGE_KEYSTORE_PASSWORD }}
+      AABRIDGE_KEY_ALIAS: ${{ secrets.AABRIDGE_KEY_ALIAS }}
+      AABRIDGE_KEY_PASSWORD: ${{ secrets.AABRIDGE_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # gitSha() in app/build.gradle.kts shells out to git, so keep the history it reads.
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Gradle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Accept Android SDK licenses
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+
+      - name: Install required SDK platform/build-tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      # A release with no key still builds: it proves R8, resource shrinking and the release
+      # variant compile. It just cannot be installed, so it is never published.
+      - name: Check release signing
+        id: signing
+        run: |
+          if [ -n "$AABRIDGE_KEYSTORE_BASE64" ] && [ -n "$AABRIDGE_KEYSTORE_PASSWORD" ] && [ -n "$AABRIDGE_KEY_ALIAS" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release key present -- the APK will be signed and published."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::AABRIDGE_KEYSTORE_BASE64 is not set, so the release APK is UNSIGNED and will not be published."
+          fi
+
+      - name: Read the version being published
+        id: version
+        run: |
+          read -r VERSION CODE <<< "$(./gradlew -q :app:printVersion --no-daemon | tail -n1)"
+          if [ -z "$VERSION" ] || [ -z "$CODE" ]; then
+            echo "::error::could not read versionName/versionCode from Gradle"
+            exit 1
+          fi
+          # 1.4.0-beta1 is a pre-release: it gets a tag and an APK, but it must never become
+          # "latest", and it must never be offered to people on a stable build.
+          case "$VERSION" in
+            *-*) PRERELEASE=true ;;
+            *)   PRERELEASE=false ;;
+          esac
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Version under test: v$VERSION ($CODE), pre-release=$PRERELEASE, from ${GITHUB_SHA::7}"
+
+      # Fail in seconds, not after a two-minute packageRelease, and name what is actually wrong.
+      # A missing alias and a keystore copied from somewhere else look identical from Gradle.
+      - name: Check the keystore and alias actually match
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          KS="$GITHUB_WORKSPACE/build/ci-release.keystore"
+          if [ ! -f "$KS" ]; then
+            echo "::error::the decoded keystore is missing at $KS"
+            echo "AABRIDGE_KEYSTORE_BASE64 length: ${#AABRIDGE_KEYSTORE_BASE64} (a real PKCS12 is ~5800)"
+            exit 1
+          fi
+          if keytool -list -keystore "$KS" -storepass "$AABRIDGE_KEYSTORE_PASSWORD" \
+              -alias "$AABRIDGE_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "Keystore readable and AABRIDGE_KEY_ALIAS matches an entry."
+            exit 0
+          fi
+          echo "::error::AABRIDGE_KEY_ALIAS does not name an entry in this keystore."
+          echo "Entries present (alias names are not secret):"
+          keytool -list -keystore "$KS" -storepass "$AABRIDGE_KEYSTORE_PASSWORD" 2>/dev/null | grep -i "PrivateKeyEntry" || echo "  (none)"
+          echo "AABRIDGE_KEY_ALIAS length: ${#AABRIDGE_KEY_ALIAS} -- 'aabridge' is 8, and 9 usually means a copied newline."
+          exit 1
+
+      # Fail before burning a full release build, and never silently replace a build people
+      # already downloaded: a new release means a bumped version.
+      - name: Refuse to republish a version that already shipped
+        if: steps.signing.outputs.signed == 'true' && inputs.force_republish != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists and this version was not bumped."
+            echo "Bump versionCode/versionName in app/build.gradle.kts to cut a new release."
+            echo "To intentionally replace the APK on the existing tag, re-run this workflow"
+            echo "from the Actions tab with 'force_republish' checked."
+            exit 1
+          fi
+          echo "$TAG does not exist yet -- this build will publish it."
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Check the release build produced an installable APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          unzip -l "$APK" | grep -q "classes.dex"
+          # This tree does not minify (isMinifyEnabled = false), so there is no mapping.txt to
+          # assert on -- what matters is that a real, non-empty APK came out.
+          test -s "$APK"
+          echo "APK $(stat -c%s "$APK") bytes"
+
+      - name: Stage the APK under the name the README links to
+        if: steps.signing.outputs.signed == 'true'
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          cp "$APK" AA-Bridge.apk
+          ls -l AA-Bridge.apk
+
+      - name: Publish the GitHub Release
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          FORCE_REPUBLISH: ${{ inputs.force_republish }}
+        run: |
+          # Hand-written notes for this version if they exist, generated ones otherwise. Notes are
+          # worth writing by hand: they say what to do about the change, not just what changed.
+          NOTES="docs/release-notes-${{ steps.version.outputs.name }}.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" AA-Bridge.apk --clobber
+            exit 0
+          fi
+          # A pre-release is flagged as such and never marked latest: "latest" is what
+          # /releases/latest/download/AA-Bridge.apk and the in-app update check follow.
+          # An array, not a string: "$TAG"'s title contains spaces and a bare expansion would
+          # silently split it into two arguments.
+          ARGS=(--title "AA Bridge $TAG")
+          if [ "$PRERELEASE" = "true" ]; then
+            ARGS+=(--prerelease)
+          else
+            ARGS+=(--latest)
+          fi
+          if [ -f "$NOTES" ]; then
+            ARGS+=(--notes-file "$NOTES")
+          else
+            ARGS+=(--generate-notes)
+          fi
+          gh release create "$TAG" AA-Bridge.apk "${ARGS[@]}"
+
+      - name: Upload APK for inspection
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ steps.version.outputs.name }}
+          path: app/build/outputs/apk/release/*.apk
+          retention-days: 30

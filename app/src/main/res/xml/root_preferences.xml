@@ -92,6 +92,26 @@
             android:defaultValue="true" />
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="Web panel">
+        <SwitchPreferenceCompat
+            android:key="web_skip_ads"
+            android:title="Skip YouTube ads"
+            android:summary="Clicks YouTube's Skip button as soon as it appears, in the YouTube and TV panels. Not an ad blocker: the ad still plays until YouTube offers the button. Turn off if a video starts behaving strangely."
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="web_keyboard_full"
+            android:title="Full-width keyboard"
+            android:summary="On: the keyboard spans the whole car screen. Off: it stays inside the web panel so Android Auto remains visible while typing."
+            android:defaultValue="true" />
+        <ListPreference
+            android:key="aa_split_layout"
+            android:title="Android Auto layout in split"
+            android:summary="Auto matches Android Auto's shape to the panel it is given. Always landscape keeps its usual wide layout and accepts black bars in a narrow panel."
+            android:entries="@array/aa_split_layout_entries"
+            android:entryValues="@array/aa_split_layout_values"
+            android:defaultValue="auto" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="Connection">
         <SwitchPreferenceCompat
             android:key="auto_reconnect_usb"

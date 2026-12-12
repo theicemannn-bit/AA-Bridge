@@ -153,6 +153,13 @@ fun NearbyCarsScreen(onBack: () -> Unit, onConnecting: () -> Unit) {
                     )
                 }
             }
+            // Not every head unit shows up over Wi-Fi Direct; the phone's own hotspot is the other way in.
+            Spacer(Modifier.height(18.dp))
+            DashLink(stringResource(R.string.home_hotspot)) {
+                startHotspot(context)
+                onConnecting()
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

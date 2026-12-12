@@ -13,4 +13,15 @@ package dev.caraalink.aa
 object AaReconnectBus {
     @Volatile
     var onVideoSettingsChanged: (() -> Unit)? = null
+
+    /**
+     * The split settled on a new pane size, or was closed (reported as 0,0). AA cannot renegotiate
+     * resolution mid-session, so the active session reconnects exactly once per settled layout.
+     *
+     * [visible] is false when the pane exists but is too small to show Android Auto in -- entering
+     * "web full screen" drives the split to 0 and leaves AA a single pixel wide. Negotiating for
+     * that told the phone to lay itself out for a sliver, and the session then died and looped.
+     */
+    @Volatile
+    var onSplitSettled: ((width: Int, height: Int, visible: Boolean) -> Unit)? = null
 }
